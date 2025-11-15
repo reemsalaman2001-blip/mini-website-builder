@@ -1,65 +1,420 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import {
+  useState,
+  useEffect,
+  ChangeEvent,
+  DragEvent,
+} from "react";
+
+type SectionType = "hero" | "text" | "image" | "video";
+
+type Section = {
+  id: number;
+  type: SectionType;
+  title: string;
+  text: string;
+  image?: string;
+  video?: string;
+};
+
+export default function HomePage() {
+  // Sections with autosave
+  const [sections, setSections] = useState<Section[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const saved = window.localStorage.getItem("site-layout");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem("site-layout", JSON.stringify(sections));
+  }, [sections]);
+
+  // Selected section
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const selectedSection = sections.find((s) => s.id === selectedId) || null;
+
+  // Drag & drop
+  const [draggingId, setDraggingId] = useState<number | null>(null);
+
+  // Theme
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const stored = window.localStorage.getItem("theme");
+    if (stored === "light" || stored === "dark") {
+      setTheme(stored);
+      document.body.classList.toggle("light", stored === "light");
+    }
+  }, []);
+
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("theme", next);
+    }
+    document.body.classList.toggle("light", next === "light");
+  };
+
+  // Add new section
+  const addSection = (type: SectionType) => {
+    const baseText =
+      type === "hero"
+        ? "Hero section. Edit title and body text from the right panel."
+        : type === "text"
+        ? "Regular text block. Use this for paragraphs, descriptions, etc."
+        : type === "image"
+        ? "Image section. You can paste an image URL or upload from your device."
+        : "Video section. Paste a video URL or upload a video file.";
+
+    const newSection: Section = {
+      id: Date.now(),
+      type,
+      title:
+        type === "hero"
+          ? "Welcome to my page"
+          : type === "text"
+          ? "Text section"
+          : type === "image"
+          ? "Image section"
+          : "Video section",
+      text: baseText,
+      image:
+        type === "image"
+          ? "https://placehold.co/800x400?text=Your+Image"
+          : undefined,
+      video: undefined,
+    };
+
+    setSections((prev) => [...prev, newSection]);
+    setSelectedId(newSection.id);
+  };
+
+  // Update section properties
+  const updateSection = (key: keyof Section, value: string) => {
+    if (!selectedSection) return;
+    setSections((prev) =>
+      prev.map((s) =>
+        s.id === selectedSection.id ? { ...s, [key]: value } : s
+      )
+    );
+  };
+
+  // Delete section
+  const deleteSection = (id: number) => {
+    setSections((prev) => prev.filter((s) => s.id !== id));
+    if (selectedId === id) setSelectedId(null);
+  };
+
+  // Export layout as JSON
+  const exportJSON = () => {
+    const data = JSON.stringify(sections, null, 2);
+    const blob = new Blob([data], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "site-layout.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Import layout from JSON
+  const importJSON = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result as string);
+        if (Array.isArray(parsed)) {
+          setSections(parsed);
+          setSelectedId(parsed[0]?.id ?? null);
+        } else {
+          alert("Invalid JSON file.");
+        }
+      } catch {
+        alert("Error reading JSON file.");
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  // Drag & drop handlers
+  const handleDragStart = (id: number) => {
+    setDraggingId(id);
+  };
+
+  const handleDragOver = (
+    e: DragEvent<HTMLDivElement>,
+    overId: number
+  ) => {
+    e.preventDefault();
+    if (draggingId === null || draggingId === overId) return;
+
+    setSections((prev) => {
+      const fromIndex = prev.findIndex((s) => s.id === draggingId);
+      const toIndex = prev.findIndex((s) => s.id === overId);
+      if (fromIndex === -1 || toIndex === -1) return prev;
+
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+  };
+
+  const handleDragEnd = () => {
+    setDraggingId(null);
+  };
+
+  // Image file upload (for image section)
+  const handleImageFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !selectedSection) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      updateSection("image", dataUrl);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
+
+  // Video file upload (for video section)
+  const handleVideoFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !selectedSection) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      updateSection("video", dataUrl);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="app-header-left">
+          <div>
+            <h1>Mini Website Builder</h1>
+            <p>
+              Combine hero, text, image and video sections to build a simple
+              landing page layout.
+            </p>
+          </div>
+        </div>
+        <div className="app-header-right">
+          <button className="theme-btn" onClick={toggleTheme}>
+            {theme === "dark" ? "☀️ Light mode" : "🌙 Dark mode"}
+          </button>
+          <span className="app-badge">Demo</span>
+        </div>
+      </header>
+
+      <div className="builder">
+        {/* Section library */}
+        <aside className="sidebar">
+          <h2 className="panel-title">Section Library</h2>
+          <p className="panel-subtitle">
+            Click to add sections to the page layout.
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
+
+          <button onClick={() => addSection("hero")}>Hero section</button>
+          <button onClick={() => addSection("text")}>Text section</button>
+          <button onClick={() => addSection("image")}>Image section</button>
+          <button onClick={() => addSection("video")}>Video section</button>
+
+          <hr />
+
+          <h3 className="panel-title">Import / Export</h3>
+          <button className="secondary-btn" onClick={exportJSON}>
+            Export JSON
+          </button>
+
+          <label className="file-input-label">
+            Import JSON
+            <input
+              type="file"
+              accept="application/json"
+              onChange={importJSON}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+          </label>
+        </aside>
+
+        {/* Preview / canvas */}
+        <main className="canvas">
+          <h2 className="panel-title">Page Preview</h2>
+          <p className="panel-subtitle">
+            Drag &amp; drop sections to re-order. Click a card to edit its
+            content.
+          </p>
+
+          {sections.length === 0 && (
+            <div className="empty-state">
+              No sections yet. Use the library on the left to start building.
+            </div>
+          )}
+
+          {sections.map((sec) => (
+            <div
+              key={sec.id}
+              className={`section ${
+                selectedId === sec.id ? "selected" : ""
+              }`}
+              onClick={() => setSelectedId(sec.id)}
+              draggable
+              onDragStart={() => handleDragStart(sec.id)}
+              onDragOver={(e) => handleDragOver(e, sec.id)}
+              onDragEnd={handleDragEnd}
+            >
+              <div className="section-header">
+                <span className="section-type">
+                  {sec.type.toUpperCase()}
+                </span>
+                <button
+                  className="delete-chip"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    deleteSection(sec.id);
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+
+              {sec.type === "hero" && (
+                <div className="hero-preview">
+                  <h1>{sec.title}</h1>
+                  <p>{sec.text}</p>
+                </div>
+              )}
+
+              {sec.type === "text" && (
+                <div className="text-preview">
+                  <h3>{sec.title}</h3>
+                  <p>{sec.text}</p>
+                </div>
+              )}
+
+              {sec.type === "image" && (
+                <div className="image-preview">
+                  <h3>{sec.title}</h3>
+                  {sec.image && (
+                    <img src={sec.image} alt={sec.title} />
+                  )}
+                  <p>{sec.text}</p>
+                </div>
+              )}
+
+              {sec.type === "video" && (
+                <div className="video-preview">
+                  <h3>{sec.title}</h3>
+                  {sec.video ? (
+                    <video
+                      src={sec.video}
+                      controls
+                      style={{
+                        width: "100%",
+                        borderRadius: "10px",
+                        marginTop: "10px",
+                      }}
+                    />
+                  ) : (
+                    <p className="hint-text">
+                      No video yet. Upload a file or paste a video URL in
+                      the editor.
+                    </p>
+                  )}
+                  <p>{sec.text}</p>
+                </div>
+              )}
+            </div>
+          ))}
+        </main>
+
+        {/* Properties editor */}
+        <aside className="editor">
+          <h2 className="panel-title">Section Properties</h2>
+
+          {!selectedSection && (
+            <p className="panel-subtitle">
+              Select a section from the preview to start editing.
+            </p>
+          )}
+
+          {selectedSection && (
+            <div className="editor-form">
+              <label>Title</label>
+              <input
+                value={selectedSection.title}
+                onChange={(e) => updateSection("title", e.target.value)}
+              />
+
+              <label>Body text</label>
+              <textarea
+                value={selectedSection.text}
+                onChange={(e) => updateSection("text", e.target.value)}
+              />
+
+              {selectedSection.type === "image" && (
+                <>
+                  <label>Image URL</label>
+                  <input
+                    value={selectedSection.image ?? ""}
+                    onChange={(e) =>
+                      updateSection("image", e.target.value)
+                    }
+                  />
+
+                  <label>Upload image</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageFile}
+                  />
+
+                  <p className="hint-text">
+                    You can either paste an image URL or upload from your
+                    device.
+                  </p>
+                </>
+              )}
+
+              {selectedSection.type === "video" && (
+                <>
+                  <label>Video URL</label>
+                  <input
+                    value={selectedSection.video ?? ""}
+                    onChange={(e) =>
+                      updateSection("video", e.target.value)
+                    }
+                  />
+
+                  <label>Upload video</label>
+                  <input
+                    type="file"
+                    accept="video/*"
+                    onChange={handleVideoFile}
+                  />
+
+                  <p className="hint-text">
+                    You can upload a video file or paste a direct video URL.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+        </aside>
+      </div>
     </div>
   );
 }
